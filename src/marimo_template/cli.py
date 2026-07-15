@@ -30,21 +30,6 @@ __generated_with = "0.23.14"
 app = marimo.App(width="medium")
 
 
-@app.cell
-def _():
-    import marimo as mo
-    return mo,
-
-
-@app.cell
-def _(mo):
-    mo.md("""
-    # PostgreSQL starter
-
-    Set `POSTGRES_PASSWORD` before running this notebook, then add SQL cells
-    to query the PostgreSQL database through the discovered SQLAlchemy engine.
-    """)
-    return
 
 
 @app.cell
@@ -124,22 +109,6 @@ import marimo
 __generated_with = "0.23.14"
 app = marimo.App(width="medium")
 
-
-@app.cell
-def _():
-    import marimo as mo
-    return mo,
-
-
-@app.cell
-def _(mo):
-    mo.md("""
-    # PostgreSQL starter
-
-    Add SQL cells to query the configured PostgreSQL database through the
-    discovered SQLAlchemy engine.
-    """)
-    return
 
 
 @app.cell

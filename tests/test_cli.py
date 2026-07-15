@@ -42,6 +42,9 @@ class ScaffoldNotebookTests(unittest.TestCase):
             self.assertIn('#     "psycopg2-binary",', content)
             self.assertIn('os.environ.get("POSTGRES_PASSWORD", "db_pass")', content)
             self.assertIn("return DATABASE_URL, engine", content)
+            self.assertNotIn("PostgreSQL starter", content)
+            self.assertNotIn("mo.md", content)
+            self.assertNotIn("import marimo as mo", content)
 
     def test_writes_literal_connection_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -54,6 +57,9 @@ class ScaffoldNotebookTests(unittest.TestCase):
                 self.assertIn(value, content)
             self.assertIn("engine = sqlalchemy.create_engine(DATABASE_URL)", content)
             self.assertIn("return DATABASE_URL, engine", content)
+            self.assertNotIn("PostgreSQL starter", content)
+            self.assertNotIn("mo.md", content)
+            self.assertNotIn("import marimo as mo", content)
 
     def test_refuses_existing_output_and_force_replaces_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
