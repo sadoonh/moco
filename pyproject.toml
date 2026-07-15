@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "marimo-template"
+version = "0.1.0"
+description = "Generate a PostgreSQL SQLAlchemy starter notebook for marimo"
+requires-python = ">=3.11"
+dependencies = [
+    "marimo",
+    "python-dotenv",
+]
+
+[project.scripts]
+marimo-template = "marimo_template.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/marimo_template"]
