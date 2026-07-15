@@ -82,5 +82,3 @@ marimo-template postgres \
   --output notebooks/postgres.py \
   --no-launch
 ```
-
-Keep generated notebooks containing credentials out of version control.
