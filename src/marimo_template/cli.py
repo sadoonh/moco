@@ -21,6 +21,8 @@ POSTGRES_TEMPLATE = '''# /// script
 #     "marimo",
 #     "sqlalchemy",
 #     "psycopg2-binary",
+#     "pandas",
+#     "altair",
 # ]
 # ///
 
@@ -30,17 +32,35 @@ __generated_with = "0.23.14"
 app = marimo.App(width="medium")
 
 
-
-
-@app.cell
-def _():
+with app.setup(hide_code=True):
     import os
     import sqlalchemy
 
     _password = os.environ.get("POSTGRES_PASSWORD", "db_pass")
-    DATABASE_URL = f"postgresql://db_user:{_password}@db_host:5432/db"
+    DATABASE_URL = sqlalchemy.URL.create(
+        drivername="postgresql+psycopg2",
+        username="db_user",
+        password=_password,
+        host="db_host",
+        port=5432,
+        database="db",
+    )
     engine = sqlalchemy.create_engine(DATABASE_URL)
-    return DATABASE_URL, engine
+
+    database_connection_string = (
+        "-Connection-\\n"
+        f"Database: {DATABASE_URL.database}\\n"
+        f"Username: {DATABASE_URL.username}"
+    )
+
+
+@app.cell
+def _(database_connection_string):
+    import pandas as pd
+    import altair as alt
+    import marimo as mo
+    print(database_connection_string)
+    return
 
 
 if __name__ == "__main__":
@@ -101,6 +121,8 @@ def _render_notebook(credentials: Mapping[str, str]) -> str:
 #     "marimo",
 #     "sqlalchemy",
 #     "psycopg2-binary",
+#     "pandas",
+#     "altair",
 # ]
 # ///
 
@@ -110,9 +132,7 @@ __generated_with = "0.23.14"
 app = marimo.App(width="medium")
 
 
-
-@app.cell
-def _():
+with app.setup(hide_code=True):
     import sqlalchemy
 
     DATABASE_URL = sqlalchemy.URL.create(
@@ -124,7 +144,21 @@ def _():
         database={credentials["DATABASE"]!r},
     )
     engine = sqlalchemy.create_engine(DATABASE_URL)
-    return DATABASE_URL, engine
+
+    database_connection_string = (
+        "-Connection-\\n"
+        f"Database: {{DATABASE_URL.database}}\\n"
+        f"Username: {{DATABASE_URL.username}}"
+    )
+
+
+@app.cell
+def _(database_connection_string):
+    import pandas as pd
+    import altair as alt
+    import marimo as mo
+    print(database_connection_string)
+    return
 
 
 if __name__ == "__main__":

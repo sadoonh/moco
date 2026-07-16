@@ -44,6 +44,13 @@ marimo-template postgres
 
 The five values are copied into the generated notebook. The notebook creates a SQLAlchemy engine but does not run a query automatically.
 
+The generated notebook also includes starter imports for `pandas`, `altair`, and
+the `marimo` UI API. Because the notebook is launched with `--sandbox`, marimo
+uses `uv` to install the packages listed in the notebook's inline dependency
+metadata into an isolated environment. The first launch may take longer while
+that environment is created. `uv` must be installed for sandboxed dependency
+management.
+
 ## Enter credentials interactively
 
 Use `--interactive` to enter all connection values in the terminal:

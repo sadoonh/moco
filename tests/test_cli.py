@@ -40,11 +40,23 @@ class ScaffoldNotebookTests(unittest.TestCase):
             self.assertIn('#     "marimo",', content)
             self.assertIn('#     "sqlalchemy",', content)
             self.assertIn('#     "psycopg2-binary",', content)
+            self.assertIn('#     "pandas",', content)
+            self.assertIn('#     "altair",', content)
+            self.assertIn("with app.setup(hide_code=True):", content)
+            self.assertIn("database_connection_string = (", content)
+            self.assertIn("def _(database_connection_string):", content)
+            self.assertIn("print(database_connection_string)", content)
+            self.assertIn('"-Connection-\\n"', content)
+            self.assertIn('f"Database: {DATABASE_URL.database}\\n"', content)
+            self.assertIn('f"Username: {DATABASE_URL.username}"', content)
+            self.assertIn('import pandas as pd', content)
+            self.assertIn('import altair as alt', content)
+            self.assertIn('import marimo as mo', content)
+            self.assertIn('    return\n\n\nif __name__ == "__main__":', content)
             self.assertIn('os.environ.get("POSTGRES_PASSWORD", "db_pass")', content)
-            self.assertIn("return DATABASE_URL, engine", content)
             self.assertNotIn("PostgreSQL starter", content)
             self.assertNotIn("mo.md", content)
-            self.assertNotIn("import marimo as mo", content)
+            self.assertNotIn("return DATABASE_URL, engine", content)
 
     def test_writes_literal_connection_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -56,10 +68,20 @@ class ScaffoldNotebookTests(unittest.TestCase):
             for value in CREDENTIALS.values():
                 self.assertIn(value, content)
             self.assertIn("engine = sqlalchemy.create_engine(DATABASE_URL)", content)
-            self.assertIn("return DATABASE_URL, engine", content)
+            self.assertIn("with app.setup(hide_code=True):", content)
+            self.assertIn("database_connection_string = (", content)
+            self.assertIn("def _(database_connection_string):", content)
+            self.assertIn("print(database_connection_string)", content)
+            self.assertIn('"-Connection-\\n"', content)
+            self.assertIn('f"Database: {DATABASE_URL.database}\\n"', content)
+            self.assertIn('f"Username: {DATABASE_URL.username}"', content)
+            self.assertIn('import pandas as pd', content)
+            self.assertIn('import altair as alt', content)
+            self.assertIn('import marimo as mo', content)
+            self.assertIn('    return\n\n\nif __name__ == "__main__":', content)
             self.assertNotIn("PostgreSQL starter", content)
             self.assertNotIn("mo.md", content)
-            self.assertNotIn("import marimo as mo", content)
+            self.assertNotIn("return DATABASE_URL, engine", content)
 
     def test_refuses_existing_output_and_force_replaces_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -84,7 +106,10 @@ class ScaffoldNotebookTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            self.assertEqual(load_env_credentials(env_file), CREDENTIALS)
+            with mock.patch.dict(
+                "marimo_template.cli.os.environ", {}, clear=True
+            ):
+                self.assertEqual(load_env_credentials(env_file), CREDENTIALS)
 
 
 class CliTests(unittest.TestCase):
