@@ -34,6 +34,15 @@ The sequential wizard lets you:
 
 The wizard requires an interactive terminal. In scripts and CI, use an explicit backend and mode.
 
+Interactive flows use a minimal Rich presentation with stage indicators and a final review panel. The review shows the backend, output path, and launch preference without displaying connection fields or values. Backend-specific interactive commands use the same presentation while skipping backend selection:
+
+```bash
+moco postgres --interactive
+moco athena --interactive
+```
+
+Non-interactive backend commands retain plain, script-friendly output.
+
 ## PostgreSQL
 
 Create a `.env` in the directory where you run `moco`:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from moco.backends import ATHENA, POSTGRES  # noqa: E402
+from rich.console import Console  # noqa: E402
+
 from moco.cli import (  # noqa: E402
     launch_notebook,
     load_configuration,
@@ -20,6 +23,7 @@ from moco.cli import (  # noqa: E402
     save_configuration,
     scaffold_notebook,
 )
+from moco.ui import ReviewSummary, WizardUI  # noqa: E402
 
 
 POSTGRES_CONFIGURATION = {
@@ -181,7 +185,7 @@ class WizardTests(unittest.TestCase):
         prompts = FakePrompts(
             selects=["postgres"],
             texts=list(POSTGRES_CONFIGURATION.values()),
-            confirms=[True, False],  # save, advanced options
+            confirms=[True, False, True],  # save, options, proceed
         )
         with tempfile.TemporaryDirectory() as directory:
             env_file = Path(directory) / ".env"
@@ -206,7 +210,7 @@ class WizardTests(unittest.TestCase):
         prompts = FakePrompts(
             selects=["athena"],
             texts=[],
-            confirms=[True, True, False],  # use env, advanced, launch
+            confirms=[True, True, False, True],  # env, options, launch, proceed
         )
         with tempfile.TemporaryDirectory() as directory:
             env_file = Path(directory) / ".env"
@@ -250,6 +254,38 @@ class WizardTests(unittest.TestCase):
             self.assertEqual(output.read_text(encoding="utf-8"), "keep\n")
 
 
+class PresentationTests(unittest.TestCase):
+    def test_review_is_minimal_and_does_not_include_credentials(self) -> None:
+        output = io.StringIO()
+        ui = WizardUI(
+            Console(
+                file=output,
+                force_terminal=False,
+                color_system=None,
+                width=100,
+            )
+        )
+
+        ui.header()
+        ui.stage(3, 4, "Review")
+        ui.review(
+            ReviewSummary(
+                backend="PostgreSQL",
+                output=Path("postgres_notebook.py"),
+                launch=True,
+            )
+        )
+
+        rendered = output.getvalue()
+        self.assertIn("moco", rendered)
+        self.assertIn("Step 3 of 4", rendered)
+        self.assertIn("PostgreSQL", rendered)
+        self.assertIn("postgres_notebook.py", rendered)
+        self.assertNotIn("Configuration", rendered)
+        self.assertNotIn("POSTGRES_PASSWORD", rendered)
+        self.assertNotIn("secret", rendered)
+
+
 class CliTests(unittest.TestCase):
     def test_default_output_has_datetime_suffix(self) -> None:
         with mock.patch("moco.cli.datetime") as mocked_datetime:
@@ -289,7 +325,7 @@ class CliTests(unittest.TestCase):
     def test_explicit_interactive_uses_guided_fields_and_saves(self) -> None:
         prompts = FakePrompts(
             texts=list(ATHENA_CONFIGURATION.values()),
-            confirms=[True],
+            confirms=[True, False, True],  # save, options, proceed
         )
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "athena.py"

@@ -5,10 +5,10 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
-from datetime import datetime
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Protocol, Sequence
 
@@ -17,6 +17,7 @@ from dotenv import dotenv_values, set_key
 from questionary import Choice
 
 from moco.backends import BACKENDS, Backend, Field
+from moco.ui import PROMPT_STYLE, ReviewSummary, WizardUI
 
 
 class UserCancelled(Exception):
@@ -53,6 +54,7 @@ class QuestionaryPrompts:
         answer = questionary.select(
             message,
             choices=[Choice(title=label, value=value) for label, value in choices],
+            style=PROMPT_STYLE,
         ).ask()
         return str(self._answer(answer))
 
@@ -65,11 +67,20 @@ class QuestionaryPrompts:
         validate: Callable[[str], bool | str] | None = None,
     ) -> str:
         prompt = questionary.password if secret else questionary.text
-        answer = prompt(message, default=default, validate=validate).ask()
+        answer = prompt(
+            message,
+            default=default,
+            validate=validate,
+            style=PROMPT_STYLE,
+        ).ask()
         return str(self._answer(answer))
 
     def confirm(self, message: str, *, default: bool) -> bool:
-        answer = questionary.confirm(message, default=default).ask()
+        answer = questionary.confirm(
+            message,
+            default=default,
+            style=PROMPT_STYLE,
+        ).ask()
         return bool(self._answer(answer))
 
 
@@ -120,6 +131,7 @@ def prompt_configuration(
     *,
     offer_save: bool = True,
     env_file: Path = Path(".env"),
+    ui: WizardUI | None = None,
 ) -> dict[str, str]:
     """Collect, validate, and optionally persist backend configuration."""
     values: dict[str, str] = {}
@@ -133,9 +145,12 @@ def prompt_configuration(
     configuration = backend.validate(values)
 
     if offer_save:
-        print(f"\nUpdate {env_file} with:")
-        for key in backend.keys:
-            print(f"  {key}")
+        if ui is None:
+            print(f"\nUpdate {env_file} with:")
+            for key in backend.keys:
+                print(f"  {key}")
+        else:
+            ui.settings_to_save(env_file, backend.keys)
         if prompts.confirm(
             f"Save these settings to {env_file}?",
             default=True,
@@ -260,6 +275,7 @@ def _write_and_maybe_launch(
     *,
     force: bool,
     launch: bool,
+    ui: WizardUI | None = None,
 ) -> int:
     try:
         path = scaffold_notebook(
@@ -269,32 +285,83 @@ def _write_and_maybe_launch(
             force=force,
         )
     except (FileExistsError, OSError, ValueError) as exc:
-        print(f"moco: {exc}", file=sys.stderr)
+        if ui is None:
+            print(f"moco: {exc}", file=sys.stderr)
+        else:
+            ui.error(str(exc))
         return 1
-    if launch:
+    if ui is not None:
+        ui.created(path, launch=launch)
+    elif launch:
         print(path)
-        return launch_notebook(path)
-    print(f"Created {path}. Run: uv run marimo edit {path}")
-    return 0
+    else:
+        print(f"Created {path}. Run: uv run marimo edit {path}")
+    return launch_notebook(path) if launch else 0
+
+
+def _customize_options(
+    prompts: PromptAdapter,
+    output: Path,
+    launch: bool,
+) -> tuple[Path, bool]:
+    if prompts.confirm("Customize output and launch options?", default=False):
+        output = Path(prompts.text("Output path", default=str(output)))
+        launch = prompts.confirm(
+            "Launch marimo after generation?",
+            default=launch,
+        )
+    return output, launch
+
+
+def _confirm_overwrite(
+    prompts: PromptAdapter,
+    output: Path,
+    *,
+    force: bool,
+    ui: WizardUI,
+) -> bool | None:
+    if force or not output.exists():
+        return force
+    if prompts.confirm(f"Replace existing file {output}?", default=False):
+        return True
+    ui.cancelled()
+    return None
+
+
+def _confirm_review(
+    prompts: PromptAdapter,
+    ui: WizardUI,
+    summary: ReviewSummary,
+) -> bool:
+    ui.review(summary)
+    if prompts.confirm("Proceed with notebook generation?", default=True):
+        return True
+    ui.cancelled()
+    return False
 
 
 def run_wizard(
     prompts: PromptAdapter,
     *,
     env_file: Path = Path(".env"),
+    ui: WizardUI | None = None,
 ) -> int:
     """Run the no-argument guided connection flow."""
+    ui = ui or WizardUI()
+    ui.header()
+    ui.stage(1, 5, "Connection")
     backend_name = prompts.select(
         "Choose a connection",
         [(backend.label, backend.name) for backend in BACKENDS.values()],
     )
     backend = BACKENDS[backend_name]
 
+    ui.stage(2, 5, "Configuration")
     configuration: dict[str, str] | None = None
     try:
         detected = load_configuration(backend, env_file)
     except ValueError as exc:
-        print(f"No valid {backend.label} settings found in {env_file}: {exc}")
+        ui.notice(f"No valid {backend.label} settings found in {env_file}: {exc}")
         detected = None
     if detected and prompts.confirm(
         f"Use the detected {backend.label} settings from {env_file}?",
@@ -307,29 +374,92 @@ def run_wizard(
             prompts,
             offer_save=True,
             env_file=env_file,
+            ui=ui,
         )
 
-    output = _timestamped_output(backend)
-    launch = True
-    print(f"\nConnection: {backend.label}")
-    print(f"Output: {output}")
-    print("Launch marimo: yes")
-    if prompts.confirm("Customize output and launch options?", default=False):
-        output = Path(prompts.text("Output path", default=str(output)))
-        launch = prompts.confirm("Launch marimo after generation?", default=True)
+    ui.stage(3, 5, "Options")
+    output, launch = _customize_options(
+        prompts,
+        _timestamped_output(backend),
+        True,
+    )
+    overwrite = _confirm_overwrite(prompts, output, force=False, ui=ui)
+    if overwrite is None:
+        return 1
+    force = overwrite
 
-    force = False
-    if output.exists():
-        force = prompts.confirm(f"Replace existing file {output}?", default=False)
-        if not force:
-            print("moco: generation cancelled", file=sys.stderr)
-            return 1
+    ui.stage(4, 5, "Review")
+    if not _confirm_review(
+        prompts,
+        ui,
+        ReviewSummary(
+            backend=backend.label,
+            output=output,
+            launch=launch,
+        ),
+    ):
+        return 1
+
+    ui.stage(5, 5, "Generate")
     return _write_and_maybe_launch(
         backend,
         configuration,
         output,
         force=force,
         launch=launch,
+        ui=ui,
+    )
+
+
+def run_backend_wizard(
+    backend: Backend,
+    prompts: PromptAdapter,
+    *,
+    output: Path,
+    force: bool,
+    launch: bool,
+    env_file: Path = Path(".env"),
+    ui: WizardUI | None = None,
+) -> int:
+    """Collect configuration for a preselected backend and generate it."""
+    ui = ui or WizardUI()
+    ui.header()
+    ui.stage(1, 4, "Configuration")
+    configuration = prompt_configuration(
+        backend,
+        prompts,
+        offer_save=True,
+        env_file=env_file,
+        ui=ui,
+    )
+
+    ui.stage(2, 4, "Options")
+    output, launch = _customize_options(prompts, output, launch)
+    overwrite = _confirm_overwrite(prompts, output, force=force, ui=ui)
+    if overwrite is None:
+        return 1
+    force = overwrite
+
+    ui.stage(3, 4, "Review")
+    if not _confirm_review(
+        prompts,
+        ui,
+        ReviewSummary(
+            backend=backend.label,
+            output=output,
+            launch=launch,
+        ),
+    ):
+        return 1
+
+    ui.stage(4, 4, "Generate")
+    return _write_and_maybe_launch(
+        backend,
+        configuration,
+        output,
+        force=force,
+        launch=launch,
+        ui=ui,
     )
 
 
@@ -346,34 +476,43 @@ def main(
         if prompts is None and not _is_interactive_terminal():
             parser.print_help()
             return 2
+        ui = WizardUI()
         try:
-            return run_wizard(prompts or QuestionaryPrompts())
+            return run_wizard(prompts or QuestionaryPrompts(), ui=ui)
         except (KeyboardInterrupt, UserCancelled):
-            print("moco: wizard cancelled", file=sys.stderr)
+            ui.cancelled()
             return 1
         except (OSError, ValueError) as exc:
-            print(f"moco: {exc}", file=sys.stderr)
+            ui.error(str(exc))
             return 1
 
     backend = BACKENDS[args.command]
-    try:
-        if args.interactive:
-            if prompts is None and not _is_interactive_terminal():
-                raise ValueError("--interactive requires a terminal")
-            configuration = prompt_configuration(
+    if args.interactive:
+        if prompts is None and not _is_interactive_terminal():
+            print("moco: --interactive requires a terminal", file=sys.stderr)
+            return 1
+        ui = WizardUI()
+        try:
+            return run_backend_wizard(
                 backend,
                 prompts or QuestionaryPrompts(),
-                offer_save=True,
+                output=args.output,
+                force=args.force,
+                launch=not args.no_launch,
+                ui=ui,
             )
-        else:
-            configuration = load_configuration(backend)
-    except (KeyboardInterrupt, UserCancelled):
-        print("moco: configuration input cancelled", file=sys.stderr)
-        return 1
+        except (KeyboardInterrupt, UserCancelled):
+            ui.cancelled()
+            return 1
+        except (OSError, ValueError) as exc:
+            ui.error(str(exc))
+            return 1
+
+    try:
+        configuration = load_configuration(backend)
     except (OSError, ValueError) as exc:
         print(f"moco: {exc}", file=sys.stderr)
         return 1
-
     return _write_and_maybe_launch(
         backend,
         configuration,

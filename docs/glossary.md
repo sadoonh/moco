@@ -36,6 +36,10 @@ A direct invocation such as `moco postgres --env` or `moco athena --interactive`
 
 The Python source file emitted by `moco` and opened by marimo. It includes PEP 723 dependencies, resolved connection configuration, and starter analysis imports.
 
+## Interactive flow
+
+A guided invocation rendered with Rich and Questionary. This includes bare `moco` and backend-specific `--interactive` commands. Non-interactive explicit modes retain plain terminal output.
+
 ## moco
 
 The project, Python distribution, package, and executable for creating database-connected marimo notebooks. Its name is derived from “marimo connect.”
@@ -43,6 +47,14 @@ The project, Python distribution, package, and executable for creating database-
 ## Questionary
 
 The required Python terminal-interface library used by `moco` for sequential selection lists, validated fields, confirmations, and password input.
+
+## Review summary
+
+The non-secret confirmation panel shown before interactive notebook generation. It contains the backend, output path, and launch preference, but no connection fields or values.
+
+## Rich
+
+The presentation library used around Questionary prompts to render the interactive wizard's header, stage indicators, review, and result panels. It is not used for script-oriented explicit output.
 
 ## S3 staging directory
 
