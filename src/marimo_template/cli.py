@@ -241,6 +241,7 @@ def _render_athena_notebook(configuration: Mapping[str, str]) -> str:
 # dependencies = [
 #     "marimo",
 #     "PyAthena[SQLAlchemy]",
+#     "botocore[crt]",
 #     "pandas",
 #     "altair",
 # ]

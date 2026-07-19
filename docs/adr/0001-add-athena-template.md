@@ -67,6 +67,7 @@ AWS_PROFILE=analytics marimo-template athena
 The generated notebook will mirror the PostgreSQL starter where appropriate. It contains:
 
 - the PyAthena and SQLAlchemy dependencies in PEP 723 metadata
+- botocore's CRT extra for compatibility with the AWS Login credential provider
 - a SQLAlchemy `engine`
 - a printed non-secret connection summary
 - starter imports for pandas, Altair, and marimo

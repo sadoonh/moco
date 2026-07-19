@@ -79,7 +79,9 @@ marimo-template athena --interactive
 
 The generated notebook uses PyAthena's SQLAlchemy dialect. AWS credentials and
 profiles are not copied into it; boto3 resolves them when the notebook runs.
-Creating the engine does not execute a query or test the connection.
+The sandbox includes botocore's CRT extra so credentials created by both AWS SSO
+and the newer AWS Login provider can be loaded. Creating the engine does not
+execute a query or test the connection.
 
 The generated notebooks also include starter imports for `pandas`, `altair`, and
 the `marimo` UI API. Because the notebook is launched with `--sandbox`, marimo

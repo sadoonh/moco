@@ -133,6 +133,7 @@ class AthenaScaffoldNotebookTests(unittest.TestCase):
 
             content = output.read_text(encoding="utf-8")
             self.assertIn('"PyAthena[SQLAlchemy]"', content)
+            self.assertIn('"botocore[crt]"', content)
             self.assertIn('drivername="awsathena+rest"', content)
             self.assertIn('host="athena.us-east-1.amazonaws.com"', content)
             self.assertIn("s3://query-results/athena/", content)
