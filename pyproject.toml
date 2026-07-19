@@ -3,17 +3,18 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "marimo-template"
-version = "0.1.0"
-description = "Generate PostgreSQL and AWS Athena SQLAlchemy starter notebooks for marimo"
+name = "moco"
+version = "0.2.0"
+description = "Create database-connected marimo notebooks"
 requires-python = ">=3.11"
 dependencies = [
     "marimo",
     "python-dotenv",
+    "questionary",
 ]
 
 [project.scripts]
-marimo-template = "marimo_template.cli:main"
+moco = "moco.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/marimo_template"]
+packages = ["src/moco"]

@@ -1,5 +1,13 @@
 # Glossary
 
+## Backend configuration
+
+The fields, defaults, validation rules, environment keys, and notebook-rendering inputs belonging to one connection backend. PostgreSQL and AWS Athena have separate backend configurations.
+
+## Connection wizard
+
+The sequential Questionary flow opened by running `moco` without a subcommand. It selects a backend, resolves or collects configuration, optionally persists manual input, reviews output options, and generates a notebook.
+
 ## Athena connection configuration
 
 The non-secret values needed to construct an Athena SQLAlchemy engine: AWS region, Athena database, S3 staging directory, catalog, and workgroup. The generator resolves these values and writes them into the generated notebook.
@@ -10,7 +18,7 @@ The ordered credential discovery behavior used by boto3 and the AWS SDK. It can 
 
 ## Backend
 
-A database-specific notebook target supported by `marimo-template`. PostgreSQL and Athena are separate backends with their own configuration rules and renderers.
+A database-specific notebook target supported by `moco`. PostgreSQL and Athena are separate backends with their own configuration rules and renderers.
 
 ## Catalog
 
@@ -20,9 +28,21 @@ An Athena data catalog containing database and table metadata. The Athena templa
 
 For Athena, the schema selected within a catalog for unqualified table names. It is not a PostgreSQL-style server or credential store.
 
+## Explicit mode
+
+A direct invocation such as `moco postgres --env` or `moco athena --interactive`. Explicit modes skip some or all discovery steps and provide stable paths for regular users and automation.
+
 ## Generated notebook
 
-The Python source file emitted by `marimo-template` and opened by marimo. It includes PEP 723 dependencies, resolved non-secret connection configuration, and starter analysis imports.
+The Python source file emitted by `moco` and opened by marimo. It includes PEP 723 dependencies, resolved connection configuration, and starter analysis imports.
+
+## moco
+
+The project, Python distribution, package, and executable for creating database-connected marimo notebooks. Its name is derived from “marimo connect.”
+
+## Questionary
+
+The required Python terminal-interface library used by `moco` for sequential selection lists, validated fields, confirmations, and password input.
 
 ## S3 staging directory
 

@@ -3,4 +3,5 @@ __pycache__/
 *.py[cod]
 __marimo__/
 .env
-postgres_notebook.py
+postgres_notebook*.py
+athena_notebook*.py

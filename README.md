@@ -1,6 +1,6 @@
-# marimo-template
+# moco
 
-Create marimo notebooks with PostgreSQL or AWS Athena SQLAlchemy connections.
+Create database-connected marimo notebooks through a guided connection wizard or a scriptable CLI.
 
 ## Install
 
@@ -10,51 +10,72 @@ From this repository:
 uv tool install .
 ```
 
-Or install with pip:
+Or with pip:
 
 ```bash
 python -m pip install .
 ```
 
-The launcher uses the installed `marimo` command when it is on `PATH`. With `uv tool install .`, it can invoke marimo through the tool's Python environment automatically.
+## Guided setup
 
-## Connect to PostgreSQL with `.env` credentials
-
-Create a `.env` file in the directory where you run the command:
-
-```dotenv
-HOST=db_host
-DATABASE=db
-PORT=5432
-USERNAME=db_user
-PASSWORD=your-password
-```
-
-Generate the notebook and open it in marimo:
+Run `moco` without arguments when you do not know which options to use:
 
 ```bash
-marimo-template postgres --env
+moco
+```
+
+The sequential wizard lets you:
+
+1. choose PostgreSQL or AWS Athena
+2. use valid settings detected from `.env` or enter them manually
+3. optionally save manual settings to `.env`
+4. review the default notebook and launch behavior
+5. customize the output path or disable launching
+
+The wizard requires an interactive terminal. In scripts and CI, use an explicit backend and mode.
+
+## PostgreSQL
+
+Create a `.env` in the directory where you run `moco`:
+
+```dotenv
+POSTGRES_HOST=db_host
+POSTGRES_DATABASE=db
+POSTGRES_PORT=5432
+POSTGRES_USERNAME=db_user
+POSTGRES_PASSWORD=your-password
+```
+
+Generate and launch a notebook:
+
+```bash
+moco postgres --env
 ```
 
 `--env` is the default, so this is equivalent:
 
 ```bash
-marimo-template postgres
+moco postgres
 ```
 
-The five values are copied into the generated notebook. The notebook creates a SQLAlchemy engine but does not run a query automatically.
+To enter the values through guided prompts instead:
 
-## Connect to AWS Athena
+```bash
+moco postgres --interactive
+```
 
-Authenticate using the standard AWS credential chain. For example, with AWS IAM
-Identity Center (SSO):
+PostgreSQL credentials are copied into the generated notebook. The notebook creates a SQLAlchemy engine but does not explicitly run a query.
+
+## AWS Athena
+
+Authenticate using the standard AWS credential chain. For example, with AWS IAM Identity Center:
 
 ```bash
 aws sso login --profile analytics
 export AWS_PROFILE=analytics
 ```
 
-Create a `.env` containing the non-secret Athena connection settings:
+Add the non-secret connection settings to `.env`:
 
 ```dotenv
 AWS_REGION=us-east-1
@@ -64,67 +85,43 @@ ATHENA_CATALOG=AwsDataCatalog
 ATHENA_WORKGROUP=primary
 ```
 
-`ATHENA_CATALOG` and `ATHENA_WORKGROUP` are optional and default to
-`AwsDataCatalog` and `primary`. Generate and open the notebook with:
+`ATHENA_CATALOG` and `ATHENA_WORKGROUP` are optional and default to `AwsDataCatalog` and `primary`.
+
+Generate and launch a notebook:
 
 ```bash
-marimo-template athena
+moco athena
 ```
 
 Or enter the settings interactively:
 
 ```bash
-marimo-template athena --interactive
+moco athena --interactive
 ```
 
-The generated notebook uses PyAthena's SQLAlchemy dialect. AWS credentials and
-profiles are not copied into it; boto3 resolves them when the notebook runs.
-The sandbox includes botocore's CRT extra so credentials created by both AWS SSO
-and the newer AWS Login provider can be loaded. Creating the engine does not
-execute a query or test the connection.
+The generated notebook uses PyAthena's SQLAlchemy dialect. AWS credentials and profiles are not copied into it; boto3 resolves them when the notebook runs. The sandbox includes botocore's CRT extra for both AWS SSO and the newer AWS Login provider.
 
-The generated notebooks also include starter imports for `pandas`, `altair`, and
-the `marimo` UI API. Because the notebook is launched with `--sandbox`, marimo
-uses `uv` to install the packages listed in the notebook's inline dependency
-metadata into an isolated environment. The first launch may take longer while
-that environment is created. `uv` must be installed for sandboxed dependency
-management.
-
-## Enter credentials interactively
-
-Use `--interactive` to enter all connection values in the terminal:
-
-```bash
-marimo-template postgres --interactive
-```
-
-The prompts are:
+## Common options
 
 ```text
-Host:
-Database:
-Port:
-Username:
-Password:
-```
-
-The password prompt does not echo the password. All five values are written into the generated notebook.
-
-## Options
-
-```text
---env           Read backend connection settings from .env
+--env           Read backend connection settings from .env (default)
 --interactive   Prompt for backend connection settings
---output PATH   Write to PATH instead of the backend's default notebook path
+--output PATH   Set the generated notebook path
 --force         Replace an existing output file
 --no-launch     Write the notebook without opening marimo
 ```
 
-Use `--no-launch` with either credential mode:
+Without `--output`, filenames include a local `YYYYMMDD_HHMMSS` datetime
+suffix, such as `athena_notebook_20260719_013000.py`. With `--no-launch`, moco
+prints the command you can use to open the generated notebook later.
+
+Example:
 
 ```bash
-marimo-template postgres \
-  --interactive \
-  --output notebooks/postgres.py \
+moco athena \
+  --env \
+  --output notebooks/athena.py \
   --no-launch
 ```
+
+Generated notebooks include PEP 723 dependency metadata and starter imports for pandas, Altair, and marimo. They launch with `marimo edit --sandbox` and automatically execute their cells on startup, so `uv` must be installed for isolated dependency management.

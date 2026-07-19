@@ -5,7 +5,7 @@
 
 ## Context
 
-`marimo-template` currently generates a PostgreSQL notebook with a SQLAlchemy engine. Users also need a generated marimo notebook that connects to AWS Athena while preserving the existing command-line workflow.
+The project currently generates a PostgreSQL notebook with a SQLAlchemy engine. Users also need a generated marimo notebook that connects to AWS Athena while preserving the existing command-line workflow. The command examples below use the project's current `moco` name from ADR 0002.
 
 Athena authentication differs from PostgreSQL authentication. AWS credentials may be supplied by SSO, shared AWS configuration files, environment variables, container credentials, or IAM roles. Copying these credentials into a generated notebook would be insecure and would interfere with credential refresh.
 
@@ -16,7 +16,7 @@ Athena query execution also requires an AWS region, database, and S3 query-resul
 Add an `athena` subcommand alongside `postgres`:
 
 ```bash
-marimo-template athena
+moco athena
 ```
 
 It generates `athena_notebook.py` by default and supports the existing common options:
@@ -59,7 +59,7 @@ The CLI will not prompt for, validate, copy, or embed AWS access keys, session t
 
 ```bash
 aws sso login --profile analytics
-AWS_PROFILE=analytics marimo-template athena
+AWS_PROFILE=analytics moco athena
 ```
 
 ### Notebook contents
