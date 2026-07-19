@@ -12,8 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from marimo_template.cli import (  # noqa: E402
     POSTGRES_TEMPLATE,
     launch_notebook,
+    load_athena_env_configuration,
     load_env_credentials,
     main,
+    scaffold_athena_notebook,
     scaffold_notebook,
 )
 
@@ -24,6 +26,14 @@ CREDENTIALS = {
     "PORT": "5432",
     "USERNAME": "reporter",
     "PASSWORD": "secret",
+}
+
+ATHENA_CONFIGURATION = {
+    "AWS_REGION": "us-east-1",
+    "ATHENA_DATABASE": "analytics",
+    "ATHENA_S3_STAGING_DIR": "s3://query-results/athena/",
+    "ATHENA_CATALOG": "AwsDataCatalog",
+    "ATHENA_WORKGROUP": "primary",
 }
 
 
@@ -112,6 +122,59 @@ class ScaffoldNotebookTests(unittest.TestCase):
                 self.assertEqual(load_env_credentials(env_file), CREDENTIALS)
 
 
+class AthenaScaffoldNotebookTests(unittest.TestCase):
+    def test_writes_athena_sqlalchemy_notebook(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "athena.py"
+            scaffold_athena_notebook(
+                output,
+                configuration=ATHENA_CONFIGURATION,
+            )
+
+            content = output.read_text(encoding="utf-8")
+            self.assertIn('"PyAthena[SQLAlchemy]"', content)
+            self.assertIn('drivername="awsathena+rest"', content)
+            self.assertIn('host="athena.us-east-1.amazonaws.com"', content)
+            self.assertIn("s3://query-results/athena/", content)
+            self.assertIn("AwsDataCatalog", content)
+            self.assertIn("primary", content)
+            self.assertIn("engine = sqlalchemy.create_engine(ATHENA_URL)", content)
+            self.assertIn("import pandas as pd", content)
+            self.assertNotIn("SELECT 1", content)
+            self.assertNotIn("AWS_PROFILE", content)
+            self.assertNotIn("AWS_ACCESS_KEY_ID", content)
+            compile(content, str(output), "exec")
+
+    def test_env_configuration_uses_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            env_file = Path(directory) / ".env"
+            env_file.write_text(
+                "AWS_REGION=eu-west-1\n"
+                "ATHENA_DATABASE=warehouse\n"
+                "ATHENA_S3_STAGING_DIR=s3://results/prefix/\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(
+                "marimo_template.cli.os.environ", {}, clear=True
+            ):
+                configuration = load_athena_env_configuration(env_file)
+
+            self.assertEqual(configuration["ATHENA_CATALOG"], "AwsDataCatalog")
+            self.assertEqual(configuration["ATHENA_WORKGROUP"], "primary")
+
+    def test_rejects_invalid_staging_directory(self) -> None:
+        configuration = {
+            **ATHENA_CONFIGURATION,
+            "ATHENA_S3_STAGING_DIR": "https://example.test/results",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "s3:// URI"):
+                scaffold_athena_notebook(
+                    Path(directory) / "athena.py",
+                    configuration=configuration,
+                )
+
+
 class CliTests(unittest.TestCase):
     def test_env_mode_creates_nested_output_without_launching(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -127,6 +190,53 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertTrue(output.is_file())
             self.assertIn(CREDENTIALS["HOST"], output.read_text(encoding="utf-8"))
+            launch.assert_not_called()
+
+    def test_athena_env_mode_creates_notebook_without_launching(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "athena.py"
+            with mock.patch(
+                "marimo_template.cli.load_athena_env_configuration",
+                return_value=ATHENA_CONFIGURATION,
+            ), mock.patch("marimo_template.cli.launch_notebook") as launch:
+                result = main(
+                    ["athena", "--env", "--output", str(output), "--no-launch"]
+                )
+
+            self.assertEqual(result, 0)
+            self.assertTrue(output.is_file())
+            launch.assert_not_called()
+
+    def test_athena_interactive_mode_prompts_for_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "athena.py"
+            with mock.patch(
+                "builtins.input",
+                side_effect=[
+                    ATHENA_CONFIGURATION["AWS_REGION"],
+                    ATHENA_CONFIGURATION["ATHENA_DATABASE"],
+                    ATHENA_CONFIGURATION["ATHENA_S3_STAGING_DIR"],
+                    "",
+                    "",
+                ],
+            ) as prompt, mock.patch(
+                "marimo_template.cli.launch_notebook"
+            ) as launch:
+                result = main(
+                    [
+                        "athena",
+                        "--interactive",
+                        "--output",
+                        str(output),
+                        "--no-launch",
+                    ]
+                )
+
+            self.assertEqual(result, 0)
+            self.assertEqual(prompt.call_count, 5)
+            content = output.read_text(encoding="utf-8")
+            self.assertIn("AwsDataCatalog", content)
+            self.assertIn("primary", content)
             launch.assert_not_called()
 
     def test_interactive_mode_prompts_for_all_credentials(self) -> None:

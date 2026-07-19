@@ -1,6 +1,6 @@
 # marimo-template
 
-Create a marimo notebook with a PostgreSQL SQLAlchemy connection.
+Create marimo notebooks with PostgreSQL or AWS Athena SQLAlchemy connections.
 
 ## Install
 
@@ -18,7 +18,7 @@ python -m pip install .
 
 The launcher uses the installed `marimo` command when it is on `PATH`. With `uv tool install .`, it can invoke marimo through the tool's Python environment automatically.
 
-## Use `.env` credentials
+## Connect to PostgreSQL with `.env` credentials
 
 Create a `.env` file in the directory where you run the command:
 
@@ -44,7 +44,44 @@ marimo-template postgres
 
 The five values are copied into the generated notebook. The notebook creates a SQLAlchemy engine but does not run a query automatically.
 
-The generated notebook also includes starter imports for `pandas`, `altair`, and
+## Connect to AWS Athena
+
+Authenticate using the standard AWS credential chain. For example, with AWS IAM
+Identity Center (SSO):
+
+```bash
+aws sso login --profile analytics
+export AWS_PROFILE=analytics
+```
+
+Create a `.env` containing the non-secret Athena connection settings:
+
+```dotenv
+AWS_REGION=us-east-1
+ATHENA_DATABASE=analytics
+ATHENA_S3_STAGING_DIR=s3://query-results/athena/
+ATHENA_CATALOG=AwsDataCatalog
+ATHENA_WORKGROUP=primary
+```
+
+`ATHENA_CATALOG` and `ATHENA_WORKGROUP` are optional and default to
+`AwsDataCatalog` and `primary`. Generate and open the notebook with:
+
+```bash
+marimo-template athena
+```
+
+Or enter the settings interactively:
+
+```bash
+marimo-template athena --interactive
+```
+
+The generated notebook uses PyAthena's SQLAlchemy dialect. AWS credentials and
+profiles are not copied into it; boto3 resolves them when the notebook runs.
+Creating the engine does not execute a query or test the connection.
+
+The generated notebooks also include starter imports for `pandas`, `altair`, and
 the `marimo` UI API. Because the notebook is launched with `--sandbox`, marimo
 uses `uv` to install the packages listed in the notebook's inline dependency
 metadata into an isolated environment. The first launch may take longer while
@@ -74,9 +111,9 @@ The password prompt does not echo the password. All five values are written into
 ## Options
 
 ```text
---env           Read HOST, DATABASE, PORT, USERNAME, and PASSWORD from .env
---interactive   Prompt for all five connection values
---output PATH   Write to PATH instead of postgres_notebook.py
+--env           Read backend connection settings from .env
+--interactive   Prompt for backend connection settings
+--output PATH   Write to PATH instead of the backend's default notebook path
 --force         Replace an existing output file
 --no-launch     Write the notebook without opening marimo
 ```

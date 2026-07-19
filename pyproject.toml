@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "marimo-template"
 version = "0.1.0"
-description = "Generate a PostgreSQL SQLAlchemy starter notebook for marimo"
+description = "Generate PostgreSQL and AWS Athena SQLAlchemy starter notebooks for marimo"
 requires-python = ">=3.11"
 dependencies = [
     "marimo",
