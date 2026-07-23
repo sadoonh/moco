@@ -17,7 +17,15 @@ from dotenv import dotenv_values, set_key
 from questionary import Choice
 
 from moco.backends import BACKENDS, Backend, Field
-from moco.ui import PROMPT_STYLE, ReviewSummary, WizardUI
+from moco.profiles import (
+    default_profiles_file,
+    list_profiles,
+    load_profile,
+    profile_exists,
+    save_connections,
+    validate_profile_name,
+)
+from moco.ui import PROMPT_STYLE, ProfileSummary, ReviewSummary, WizardUI
 
 
 class UserCancelled(Exception):
@@ -28,6 +36,10 @@ class PromptAdapter(Protocol):
     """Small seam around the terminal prompt implementation."""
 
     def select(self, message: str, choices: Sequence[tuple[str, str]]) -> str: ...
+
+    def multi_select(
+        self, message: str, choices: Sequence[tuple[str, str]]
+    ) -> list[str]: ...
 
     def text(
         self,
@@ -57,6 +69,19 @@ class QuestionaryPrompts:
             style=PROMPT_STYLE,
         ).ask()
         return str(self._answer(answer))
+
+    def multi_select(
+        self, message: str, choices: Sequence[tuple[str, str]]
+    ) -> list[str]:
+        answer = questionary.checkbox(
+            message,
+            choices=[Choice(title=label, value=value) for label, value in choices],
+            validate=lambda selected: (
+                bool(selected) or "Select at least one connection"
+            ),
+            style=PROMPT_STYLE,
+        ).ask()
+        return [str(value) for value in self._answer(answer)]
 
     def text(
         self,
@@ -246,6 +271,11 @@ def _add_backend_parser(
         action="store_true",
         help="prompt for backend connection settings",
     )
+    mode.add_argument(
+        "--profile",
+        metavar="NAME",
+        help="read connection settings from a permanent profile",
+    )
     parser.add_argument(
         "--no-launch",
         action="store_true",
@@ -259,9 +289,45 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Create database-connected marimo notebooks.",
     )
     subparsers = parser.add_subparsers(dest="command")
+    subparsers.add_parser(
+        "init",
+        help="create a permanent connection profile",
+        description="Create a named, permanent moco connection profile.",
+    )
+    profile_parser = subparsers.add_parser(
+        "profile",
+        help="inspect permanent connection profiles",
+        description="Inspect permanent moco connection profiles.",
+    )
+    profile_commands = profile_parser.add_subparsers(
+        dest="profile_command", required=True
+    )
+    profile_commands.add_parser(
+        "list",
+        help="list profiles and their stored configuration",
+        description="List all permanent profiles and their stored configuration.",
+    )
     for backend in BACKENDS.values():
         _add_backend_parser(subparsers, backend)
     return parser
+
+
+def _format_profiles(
+    profiles: dict[str, dict[str, dict[str, str]]],
+) -> str:
+    blocks: list[str] = []
+    for name, connections in profiles.items():
+        lines = [f"Profile: {name}"]
+        for backend_name, backend in BACKENDS.items():
+            configuration = connections.get(backend_name)
+            if configuration is None:
+                continue
+            lines.extend(("", f"  {backend.label}"))
+            for field in backend.fields:
+                value = "********" if field.secret else configuration[field.key]
+                lines.append(f"    {field.key}={value}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def _is_interactive_terminal() -> bool:
@@ -411,6 +477,68 @@ def run_wizard(
     )
 
 
+def run_init_wizard(
+    prompts: PromptAdapter,
+    *,
+    profiles_file: Path | None = None,
+    ui: WizardUI | None = None,
+) -> int:
+    """Run the guided permanent-profile creation flow."""
+    ui = ui or WizardUI()
+    path = profiles_file or default_profiles_file()
+    ui.header()
+    ui.stage(1, 4, "Profile")
+    name = prompts.text(
+        "Profile name", validate=lambda value: _profile_name_error(value)
+    )
+    name = validate_profile_name(name)
+    if profile_exists(name, path) and not prompts.confirm(
+        f'Replace existing profile "{name}"?', default=False
+    ):
+        ui.cancelled("No profile was saved.")
+        return 1
+
+    ui.stage(2, 4, "Connection")
+    backend_names = prompts.multi_select(
+        "Choose one or more connections",
+        [(backend.label, backend.name) for backend in BACKENDS.values()],
+    )
+    if not backend_names:
+        raise ValueError("Select at least one connection")
+    connections: dict[str, dict[str, str]] = {}
+    for backend_name in backend_names:
+        backend = BACKENDS[backend_name]
+        ui.notice(f"Enter settings for {backend.label}")
+        connections[backend.name] = prompt_configuration(
+            backend, prompts, offer_save=False
+        )
+
+    ui.stage(3, 4, "Review")
+    ui.profile_review(
+        ProfileSummary(
+            name=name,
+            backends=tuple(BACKENDS[item].label for item in backend_names),
+            path=path,
+        )
+    )
+    if not prompts.confirm(f'Save profile "{name}"?', default=True):
+        ui.cancelled("No profile was saved.")
+        return 1
+
+    ui.stage(4, 4, "Save")
+    saved_path = save_connections(name, connections, path)
+    ui.profile_saved(name, saved_path)
+    return 0
+
+
+def _profile_name_error(value: str) -> bool | str:
+    try:
+        validate_profile_name(value)
+    except ValueError as exc:
+        return str(exc)
+    return True
+
+
 def run_backend_wizard(
     backend: Backend,
     prompts: PromptAdapter,
@@ -486,6 +614,32 @@ def main(
             ui.error(str(exc))
             return 1
 
+    if args.command == "profile":
+        try:
+            profiles = list_profiles()
+        except (OSError, ValueError) as exc:
+            print(f"moco: {exc}", file=sys.stderr)
+            return 1
+        if profiles:
+            print(_format_profiles(profiles))
+        else:
+            print("No profiles found.")
+        return 0
+
+    if args.command == "init":
+        if prompts is None and not _is_interactive_terminal():
+            print("moco: init requires a terminal", file=sys.stderr)
+            return 1
+        ui = WizardUI()
+        try:
+            return run_init_wizard(prompts or QuestionaryPrompts(), ui=ui)
+        except (KeyboardInterrupt, UserCancelled):
+            ui.cancelled("No profile was saved.")
+            return 1
+        except (OSError, ValueError) as exc:
+            ui.error(str(exc))
+            return 1
+
     backend = BACKENDS[args.command]
     if args.interactive:
         if prompts is None and not _is_interactive_terminal():
@@ -509,7 +663,11 @@ def main(
             return 1
 
     try:
-        configuration = load_configuration(backend)
+        configuration = (
+            load_profile(args.profile, backend)
+            if args.profile
+            else load_configuration(backend)
+        )
     except (OSError, ValueError) as exc:
         print(f"moco: {exc}", file=sys.stderr)
         return 1

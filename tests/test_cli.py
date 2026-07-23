@@ -19,10 +19,12 @@ from moco.cli import (  # noqa: E402
     load_configuration,
     main,
     _timestamped_output,
+    run_init_wizard,
     run_wizard,
     save_configuration,
     scaffold_notebook,
 )
+from moco.profiles import load_profile, save_connections, save_profile  # noqa: E402
 from moco.ui import ReviewSummary, WizardUI  # noqa: E402
 
 
@@ -48,16 +50,21 @@ class FakePrompts:
         self,
         *,
         selects: list[str] | None = None,
+        multi_selects: list[list[str]] | None = None,
         texts: list[str] | None = None,
         confirms: list[bool] | None = None,
     ) -> None:
         self.selects = list(selects or [])
+        self.multi_selects = list(multi_selects or [])
         self.texts = list(texts or [])
         self.confirms = list(confirms or [])
         self.seen_text: list[tuple[str, str, bool]] = []
 
     def select(self, message, choices):
         return self.selects.pop(0)
+
+    def multi_select(self, message, choices):
+        return self.multi_selects.pop(0)
 
     def text(self, message, *, default="", secret=False, validate=None):
         self.seen_text.append((message, default, secret))
@@ -178,6 +185,140 @@ class EnvironmentTests(unittest.TestCase):
         self.assertIn("OTHER=value", content)
         self.assertIn("POSTGRES_PORT=5432", content)
         self.assertIn("POSTGRES_PASSWORD=secret", content)
+
+
+class ProfileTests(unittest.TestCase):
+    def test_init_wizard_saves_named_profile(self) -> None:
+        prompts = FakePrompts(
+            multi_selects=[["postgres"]],
+            texts=["work-postgres", *POSTGRES_CONFIGURATION.values()],
+            confirms=[True],
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            profiles_file = Path(directory) / "profiles.json"
+            result = run_init_wizard(prompts, profiles_file=profiles_file)
+            loaded = load_profile("work-postgres", POSTGRES, profiles_file)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(loaded, POSTGRES_CONFIGURATION)
+        self.assertTrue(prompts.seen_text[-1][2])
+
+    def test_init_wizard_saves_multiple_connections(self) -> None:
+        prompts = FakePrompts(
+            multi_selects=[["postgres", "athena"]],
+            texts=[
+                "work",
+                *POSTGRES_CONFIGURATION.values(),
+                *ATHENA_CONFIGURATION.values(),
+            ],
+            confirms=[True],
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            profiles_file = Path(directory) / "profiles.json"
+            self.assertEqual(run_init_wizard(prompts, profiles_file=profiles_file), 0)
+            postgres = load_profile("work", POSTGRES, profiles_file)
+            athena = load_profile("work", ATHENA, profiles_file)
+        self.assertEqual(postgres, POSTGRES_CONFIGURATION)
+        self.assertEqual(athena, ATHENA_CONFIGURATION)
+
+    def test_profile_rejects_backend_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            profiles_file = Path(directory) / "profiles.json"
+            save_profile("analytics", ATHENA, ATHENA_CONFIGURATION, profiles_file)
+            with self.assertRaisesRegex(ValueError, "no PostgreSQL connection"):
+                load_profile("analytics", POSTGRES, profiles_file)
+
+    def test_profile_environment_values_take_precedence(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            profiles_file = Path(directory) / "profiles.json"
+            save_profile(
+                "work-postgres", POSTGRES, POSTGRES_CONFIGURATION, profiles_file
+            )
+            with mock.patch.dict(
+                "moco.profiles.os.environ", {"POSTGRES_HOST": "override.test"}
+            ):
+                loaded = load_profile("work-postgres", POSTGRES, profiles_file)
+        self.assertEqual(loaded["POSTGRES_HOST"], "override.test")
+
+    def test_cli_profile_generates_notebook(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "postgres.py"
+            with (
+                mock.patch(
+                    "moco.cli.load_profile", return_value=POSTGRES_CONFIGURATION
+                ) as load,
+                mock.patch("moco.cli.launch_notebook"),
+            ):
+                result = main(
+                    [
+                        "postgres",
+                        "--profile",
+                        "work-postgres",
+                        "--output",
+                        str(output),
+                        "--no-launch",
+                    ]
+                )
+        self.assertEqual(result, 0)
+        load.assert_called_once_with("work-postgres", POSTGRES)
+
+    def test_cli_lists_profiles_with_secrets_redacted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            profiles_file = Path(directory) / "moco" / "profiles.json"
+            save_connections(
+                "work",
+                {
+                    "postgres": POSTGRES_CONFIGURATION,
+                    "athena": ATHENA_CONFIGURATION,
+                },
+                profiles_file,
+            )
+            output = io.StringIO()
+            with (
+                mock.patch.dict(
+                    "moco.profiles.os.environ",
+                    {"XDG_CONFIG_HOME": directory},
+                    clear=True,
+                ),
+                mock.patch("sys.stdout", output),
+            ):
+                result = main(["profile", "list"])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            output.getvalue(),
+            "Profile: work\n"
+            "\n"
+            "  PostgreSQL\n"
+            "    POSTGRES_HOST=db.example.test\n"
+            "    POSTGRES_DATABASE=analytics\n"
+            "    POSTGRES_PORT=5432\n"
+            "    POSTGRES_USERNAME=reporter\n"
+            "    POSTGRES_PASSWORD=********\n"
+            "\n"
+            "  AWS Athena\n"
+            "    AWS_REGION=us-east-1\n"
+            "    ATHENA_DATABASE=analytics\n"
+            "    ATHENA_S3_STAGING_DIR=s3://query-results/athena/\n"
+            "    ATHENA_CATALOG=AwsDataCatalog\n"
+            "    ATHENA_WORKGROUP=primary\n",
+        )
+        self.assertNotIn("secret", output.getvalue())
+
+    def test_cli_lists_no_profiles(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = io.StringIO()
+            with (
+                mock.patch.dict(
+                    "moco.profiles.os.environ",
+                    {"XDG_CONFIG_HOME": directory},
+                    clear=True,
+                ),
+                mock.patch("sys.stdout", output),
+            ):
+                result = main(["profile", "list"])
+        self.assertEqual(result, 0)
+        self.assertEqual(output.getvalue(), "No profiles found.\n")
 
 
 class WizardTests(unittest.TestCase):

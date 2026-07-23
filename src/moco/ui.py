@@ -37,6 +37,15 @@ class ReviewSummary:
     launch: bool
 
 
+@dataclass(frozen=True)
+class ProfileSummary:
+    """Non-secret choices shown before saving a profile."""
+
+    name: str
+    backends: tuple[str, ...]
+    path: Path
+
+
 class WizardUI:
     """Render the complete visual language of an interactive moco wizard."""
 
@@ -80,6 +89,27 @@ class WizardUI:
             Panel(table, title="Review", border_style=ACCENT, expand=False)
         )
 
+    def profile_review(self, summary: ProfileSummary) -> None:
+        table = Table.grid(padding=(0, 2))
+        table.add_column(style="bold")
+        table.add_column()
+        table.add_row("Profile", summary.name)
+        table.add_row("Connections", ", ".join(summary.backends))
+        table.add_row("Store", str(summary.path))
+        self.console.print(
+            Panel(table, title="Review", border_style=ACCENT, expand=False)
+        )
+
+    def profile_saved(self, name: str, path: Path) -> None:
+        self.console.print(
+            Panel(
+                f'Saved profile "{name}" to {path}.',
+                title="Complete",
+                border_style="green",
+                expand=False,
+            )
+        )
+
     def created(self, path: Path, *, launch: bool) -> None:
         if launch:
             message = f"Created {path}\nLaunching marimo..."
@@ -94,7 +124,5 @@ class WizardUI:
             Panel(message, title="Error", border_style="red", expand=False)
         )
 
-    def cancelled(self) -> None:
-        self.console.print(
-            Panel("No notebook was generated.", title="Cancelled", expand=False)
-        )
+    def cancelled(self, message: str = "No notebook was generated.") -> None:
+        self.console.print(Panel(message, title="Cancelled", expand=False))

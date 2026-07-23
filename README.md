@@ -43,6 +43,41 @@ moco athena --interactive
 
 Non-interactive backend commands retain plain, script-friendly output.
 
+## Permanent profiles
+
+Create a named connection profile with the guided init wizard:
+
+```bash
+moco init
+```
+
+The wizard asks for a profile name, lets you select one or more connection
+backends, and collects settings for each selection. It then shows a non-secret
+review before saving all connections under the same profile. Profiles are stored in
+`~/.config/moco/profiles.json` (or `$XDG_CONFIG_HOME/moco/profiles.json`) with
+user-only file permissions.
+
+List all stored profiles and their configurations:
+
+```bash
+moco profile list
+```
+
+Secret fields, such as PostgreSQL passwords, are displayed as `********`.
+
+Use any connection stored in a profile by invoking its backend:
+
+```bash
+moco postgres --profile work-postgres
+moco athena --profile analytics
+```
+
+Environment variables override values saved in the selected profile. Profile
+names may contain letters, numbers, dots, underscores, and hyphens. PostgreSQL
+passwords are stored in the profile file, so treat it as sensitive. Athena
+continues to use the standard AWS credential chain rather than storing AWS
+access keys or session tokens.
+
 ## PostgreSQL
 
 Create a `.env` in the directory where you run `moco`:
@@ -115,6 +150,7 @@ The generated notebook uses PyAthena's SQLAlchemy dialect. AWS credentials and p
 ```text
 --env           Read backend connection settings from .env (default)
 --interactive   Prompt for backend connection settings
+--profile NAME  Read settings from a permanent profile
 --output PATH   Set the generated notebook path
 --force         Replace an existing output file
 --no-launch     Write the notebook without opening marimo
